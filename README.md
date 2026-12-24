@@ -11,6 +11,29 @@
 x3GPS makes the map's GPS take a sensible way to your waypoint, lays arrows on the road along
 the route, and lets you set the minimap's zoom. It is one DLL with its own in-game menu: no script extender, nothing else to install.
 
+> ### Fork note (igorfradi/x3GPS)
+>
+> This fork is [Alexr03/x3GPS](https://github.com/Alexr03/x3GPS) 0.3.2 plus one option:
+> **fewer curves** (`fewer_curves`, version 0.3.3).
+>
+> The upstream mod tries 16 trial routes around the pin and keeps the shortest one. With
+> `fewer_curves = 1` a route is scored as its metres plus `curve_penalty` metres for every radian
+> of turn, and the trials keep the lowest score instead of the shortest route. The default
+> `curve_penalty = 40` makes a right angle worth about 63 m of detour. The score of the game's
+> route and of the chosen one are written to `x3gps.log`, with the total turn of each in radians.
+>
+> - **In the game:** the menu (Home) has a new row, "Fewer curves (longer if needed)".
+> - **In `x3gps.ini`:** `fewer_curves = 0` (off, the upstream behaviour) or `1`; `curve_penalty`
+>   in metres per radian (0 to 1000, default 40).
+> - **Build:** CMake 3.24+ and MSVC (C++20), same as upstream:
+>   `cmake -S . -B build -G "Visual Studio 17 2022" -A x64` then
+>   `cmake --build build --config Release`. The DLL is `build/Release/x3GPS.dll`.
+> - **Install:** copy `build/Release/x3GPS.dll` and `config/x3gps.ini` into the game's `mods`
+>   folder (for LARP: `%LOCALAPPDATA%\larp-more-better\mods`), beside the other mods.
+>
+> Everything else is upstream's, under the MIT licence; the changes are in `src/x3gps.cpp`
+> (`route_curvature`, `curve_penalty`, `route_cost`), `src/menu.cpp` and `CHANGELOG.md`.
+
 <p align="center"><img src="docs/x3gps-menu.png" alt="The x3GPS menu" width="460"></p>
 
 ## What it does

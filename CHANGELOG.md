@@ -22,6 +22,18 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.4 (fork by igorfradi)
+
+Rebased on upstream 0.3.3 (mission route arrows, taxi/RydeMe ride fixes, trial route in GPS slot 3).
+
+### Added
+
+- **Fewer curves.** New `fewer_curves` setting (menu row "Fewer curves (longer if needed)", or
+  `fewer_curves = 1` in `x3gps.ini`). When on, a route is scored as its metres plus
+  `curve_penalty` metres for every radian of turn (default 40, so a right angle is worth about
+  63 m of detour), and the trials pick the lowest score instead of the shortest route. The log
+  now prints the total turn of each route in radians and the score of the game's route and the
+  chosen one.
 
 ## 0.3.2
 

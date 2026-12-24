@@ -23,6 +23,9 @@ the route, and lets you set the minimap's zoom. It is one DLL with its own in-ga
 > route and of the chosen one are written to `x3gps.log`, with the total turn of each in radians.
 >
 > - **In the game:** the menu (Home) has a new row, "Fewer curves (longer if needed)".
+> - **Recommended setup:** the **Smart** preset (`best_side = 1`, `ignore_one_way = 1`,
+>   `shortest_distance = 0`) with `fewer_curves = 1`; `avoid_highways = 1` keeps routes off
+>   highways on a bicycle or a scooter and leaves them on in every other vehicle.
 > - **In `x3gps.ini`:** `fewer_curves = 0` (off, the upstream behaviour) or `1`; `curve_penalty`
 >   in metres per radian (0 to 1000, default 40).
 > - **Build:** CMake 3.24+ and MSVC (C++20), same as upstream:

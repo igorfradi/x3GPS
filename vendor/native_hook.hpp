@@ -156,6 +156,38 @@ inline std::uint8_t* emit_stub(std::uint8_t* stub, std::uintptr_t lock, void* ca
 
 } // namespace detail
 
+// Where the title's image is mapped when its SizeOfImage is not the stock one: a runner that converts
+// the title exe (larp-more-better 0.9 native setup rewrites larp.exe with extra sections, e.g.
+// SizeOfImage 0xB545000 instead of 0xB06D000) keeps the code at the same RVAs, so the module is
+// recognised by a hash of the very bytes a hook or detour will replace. Returns 0 when none matches.
+inline std::uintptr_t title_base_by_code(std::uint32_t rva, std::size_t count, std::uint64_t expected)
+{
+    HMODULE modules[1024];
+    DWORD bytes = 0;
+    if (!EnumProcessModules(GetCurrentProcess(), modules, sizeof modules, &bytes))
+        return 0;
+    for (DWORD i = 0; i < bytes / sizeof(HMODULE); ++i) {
+        MODULEINFO info{};
+        if (!GetModuleInformation(GetCurrentProcess(), modules[i], &info, sizeof info))
+            continue;
+        if (info.SizeOfImage < kImageSize || info.SizeOfImage > kImageSize + 0x1000000u)
+            continue;
+        const auto base = reinterpret_cast<std::uintptr_t>(info.lpBaseOfDll);
+        if (detail::matches(reinterpret_cast<const std::uint8_t*>(base + rva), count, expected))
+            return base;
+    }
+    return 0;
+}
+
+// The mapped size of the title's image at `base` (the stock size when it cannot be read).
+inline std::uint32_t image_size_at(std::uintptr_t base)
+{
+    MODULEINFO info{};
+    if (base && GetModuleInformation(GetCurrentProcess(), reinterpret_cast<HMODULE>(base), &info, sizeof info))
+        return static_cast<std::uint32_t>(info.SizeOfImage);
+    return kImageSize;
+}
+
 // Puts `hook` in place of the title function at `target`, for functions the natives' lock does not
 // lead to. `stolen` whole, position-independent instructions at its start (at least 5 bytes, hash
 // `expected`) are replaced by a jump. Returns what to call for the original, or null when the bytes

@@ -22,6 +22,17 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.5 (fork by igorfradi)
+
+### Fixed
+
+- **LMB 0.9 native setup (converted `larp.exe`).** larp-more-better's v0.9 native setup rewrites the
+  title exe into `larp.exe`, which is larger than the stock 1.0.2.1 image (SizeOfImage 0xB545000
+  instead of 0xB06D000). x3GPS found the title by that size alone and sat on "waiting for the game"
+  (no better side, minimap zoom or arrows). It now also accepts an image of a converted size when
+  the bytes it hooks at the stock RVAs match their hashes, and reads the real image size for the
+  "inside the title" check.
+
 ## 0.3.4 (fork by igorfradi)
 
 Rebased on upstream 0.3.3 (mission route arrows, taxi/RydeMe ride fixes, trial route in GPS slot 3).

@@ -1054,7 +1054,8 @@ void tick(std::uint64_t at)
     tick_cost(static_cast<double>(after - began), static_cast<double>(after - before_arrows), at);
 }
 
-bool in_title(const void* at) { return reinterpret_cast<std::uintptr_t>(at) - g_base < native_hook::kImageSize; }
+std::uint32_t g_image_size = native_hook::kImageSize; // the title's mapped SizeOfImage (a converted exe is larger)
+bool in_title(const void* at) { return reinterpret_cast<std::uintptr_t>(at) - g_base < g_image_size; }
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 bool in_self(const void* at)
@@ -1231,12 +1232,17 @@ DWORD WINAPI start(void*)
     g_log = _wfopen(beside(L"x3gps.log").c_str(), L"w");
     log("x3GPS " X3GPS_VERSION " loaded: waiting for the game");
     x3gps_menu(g_self);
-    for (int i = 0; i < 12000 && !(g_base = native_hook::title_base()); ++i) // ten minutes
+    for (int i = 0; i < 12000 && !(g_base = native_hook::title_base()
+             ? native_hook::title_base()
+             : native_hook::title_base_by_code(kStartRouteRva, kStartRouteStolen, kStartRouteHash)); ++i) // ten minutes
         Sleep(50);
     if (!g_base) {
         log("no 1.0.2.1 title was mapped: x3GPS does nothing");
         return 0;
     }
+    g_image_size = native_hook::image_size_at(g_base);
+    if (g_image_size != native_hook::kImageSize)
+        log("title image %x (a converted runner exe): the code x3GPS hooks is at the stock offsets", g_image_size);
     for (int i = 0; i < 1200 && !g_start_route; ++i) { // a minute
         g_start_route = static_cast<StartRoute>(
             native_hook::detour(g_base + kStartRouteRva, kStartRouteStolen, kStartRouteHash, &start_route));

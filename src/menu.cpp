@@ -38,6 +38,8 @@ const wchar_t* const kLabels[] = {
     L"Arrows on mission routes",
     L"Mission arrow colour",
     L"Fewer curves (longer if needed)",
+    L"Dynamic zoom (speed, turns)",
+    L"Arrows in the turn's lane",
 };
 constexpr int kRows = static_cast<int>(std::size(kLabels));
 
@@ -129,6 +131,10 @@ void change(int by)
         set(L"arrows_pulse", !get(L"arrows_pulse", 1));
     } else if (g_row == 14) {
         set(L"fewer_curves", !get(L"fewer_curves", 0));
+    } else if (g_row == 15) {
+        set(L"minimap_zoom_dynamic", !get(L"minimap_zoom_dynamic", 1));
+    } else if (g_row == 16) {
+        set(L"arrows_lane", !get(L"arrows_lane", 1));
     } else {
         const Number& n = kArrowNumbers[g_row - 9];
         const int value = get(n.name, n.otherwise) + by * n.step;
@@ -157,6 +163,10 @@ void value_text(int row, wchar_t* out, std::size_t size)
         std::swprintf(out, size, L"%ls", get(L"arrows_pulse", 1) ? L"ON" : L"OFF");
     } else if (row == 14) {
         std::swprintf(out, size, L"%ls", get(L"fewer_curves", 0) ? L"ON" : L"OFF");
+    } else if (row == 15) {
+        std::swprintf(out, size, L"%ls", get(L"minimap_zoom_dynamic", 1) ? L"ON" : L"OFF");
+    } else if (row == 16) {
+        std::swprintf(out, size, L"%ls", get(L"arrows_lane", 1) ? L"ON" : L"OFF");
     } else {
         std::swprintf(out, size, L"‹ %d m ›", get(kArrowNumbers[row - 9].name, kArrowNumbers[row - 9].otherwise));
     }
@@ -265,7 +275,7 @@ void paint(HDC screen)
         r.right -= px(14);
         wchar_t value[48];
         value_text(row, value, std::size(value));
-        const bool off = row == 12 ? !get(L"arrows_mission", 1) : row == 14 ? !get(L"fewer_curves", 0) : row == 11 ? !get(L"arrows_pulse", 1) : row == 7 ? !get(L"arrows", 1) : row == 4 ? !highways() : row >= 1 && row <= 3 && !get(kToggles[row - 1], kToggleDefaults[row - 1]);
+        const bool off = row == 12 ? !get(L"arrows_mission", 1) : row == 14 ? !get(L"fewer_curves", 0) : row == 15 ? !get(L"minimap_zoom_dynamic", 1) : row == 16 ? !get(L"arrows_lane", 1) : row == 11 ? !get(L"arrows_pulse", 1) : row == 7 ? !get(L"arrows", 1) : row == 4 ? !highways() : row >= 1 && row <= 3 && !get(kToggles[row - 1], kToggleDefaults[row - 1]);
         SetTextColor(dc, chosen ? RGB(0, 0, 0) : kText);
         DrawTextW(dc, kLabels[row], -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
         SetTextColor(dc, chosen ? RGB(0, 0, 0) : off ? kDim : kAccent);

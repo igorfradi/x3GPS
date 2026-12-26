@@ -25,6 +25,7 @@
 #include "native_hook.hpp"
 #include "x3gps.hpp"
 #include "route_score.hpp"
+#include "zoom_plan.hpp"
 
 namespace {
 
@@ -211,7 +212,8 @@ constexpr std::uint32_t n_has = 0x03C0D490,          // PATH::_HAS_ROUTE_IN_GPS_
                         n_set_waypoint = 0x044C3730, // HUD::_SET_NEW_WAYPOINT_AT_COORD
                         n_node = 0x0445E500,         // PATH::GET_NTH_CLOSEST_VEHICLE_NODE_ID_WITH_HEADING
                         n_node_kind = 0x0445F680,    // PATH::_GET_VEHICLE_NODE_TYPE
-                        n_node_speed = 0x0445EC50;   // PATH::_GET_ROAD_NODE_SPEED_LIMIT
+                        n_node_speed = 0x0445EC50,   // PATH::_GET_ROAD_NODE_SPEED_LIMIT
+                        n_speed = 0x03C0A900;        // ENTITY::GET_ENTITY_SPEED
 
 void log(const char* format, ...)
 {
@@ -1040,7 +1042,15 @@ bool zoom(int percent)
     }
 }
 
-// Five times a second: the zoom for on foot or for driving, in percent of the game's own.
+#include "arrows.inc" // the route arrows
+
+// Five times a second: the zoom for on foot or for driving, in percent of the game's own. Driving
+// with minimap_zoom_dynamic on, the zoom follows the car: further out the faster it goes, and a
+// little further out again as the next turn of the route comes near (so the lane for it is in
+// view); eased so it does not jump.
+float g_zoom_dynamic = 100.0f;
+int g_zoom_logged = -1;
+
 void minimap()
 {
     const std::uint64_t at = GetTickCount64();
@@ -1052,8 +1062,12 @@ void minimap()
         return percent < 20 || percent > 500 ? 100 : percent;
     };
     const int foot = setting(L"minimap_zoom"), driving = setting(L"minimap_zoom_driving");
+    const bool dynamic = option(L"minimap_zoom_dynamic", true);
     int want = foot;
-    if (foot != driving) {
+    bool in_car = false;
+    Point car{};
+    float speed = 0.0f;
+    if (foot != driving || dynamic) {
         Call me;
         if (!me.run(n_player_ped) || !(me.returns[0] | me.returns[1]))
             return; // no player yet
@@ -1063,16 +1077,48 @@ void minimap()
         in.push_u64(0);
         in.push_u64(0);
         in.push_u64(0);
-        if (in.run(n_in_vehicle) && (in.returns[0] & 0xFF))
+        in_car = in.run(n_in_vehicle) && (in.returns[0] & 0xFF);
+        if (in_car) {
             want = driving;
+            if (dynamic) {
+                Call where;
+                where.push_u64(me.returns[0]);
+                where.push_u64(me.returns[1]);
+                where.push_u64(0);
+                if (where.run(n_coords)) {
+                    car = {std::bit_cast<float>(static_cast<std::uint32_t>(where.returns[0])),
+                           std::bit_cast<float>(static_cast<std::uint32_t>(where.returns[0] >> 32)),
+                           std::bit_cast<float>(static_cast<std::uint32_t>(where.returns[1]))};
+                }
+                Call sp;
+                sp.push_u64(me.returns[0]);
+                sp.push_u64(me.returns[1]);
+                if (sp.run(n_speed))
+                    speed = std::bit_cast<float>(static_cast<std::uint32_t>(sp.returns[0]));
+            }
+        }
     }
-    if (want != g_zoom_percent)
-        log("minimap zoom %d %%", want);
+    if (in_car && dynamic) {
+        float turn_distance = 0.0f, turn_angle = 0.0f;
+        const bool turn = next_turn_ahead(car, zoom_plan::kTurnReach, turn_distance, turn_angle);
+        const float target = zoom_plan::driving_percent(static_cast<float>(driving), speed, turn, turn_distance, turn_angle);
+        g_zoom_dynamic = zoom_plan::ease(g_zoom_dynamic, target, 0.35f);
+        want = static_cast<int>(g_zoom_dynamic + 0.5f);
+        if (g_zoom_logged != -2) {
+            log("minimap zoom dynamic: speed %.0f m/s, driving setting %d %%", speed, driving);
+            g_zoom_logged = -2;
+        }
+    } else {
+        g_zoom_dynamic = static_cast<float>(want);
+        if (want != g_zoom_logged) {
+            log("minimap zoom %d %%", want);
+            g_zoom_logged = want;
+        }
+    }
     if (!zoom(want))
         log("the minimap's config was not there to change");
 }
 
-#include "arrows.inc" // the route arrows
 
 // --- the tick ---
 //

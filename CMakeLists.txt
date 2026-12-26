@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(x3gps VERSION 0.3.6 LANGUAGES CXX) # the release workflow checks a release branch against this
+project(x3gps VERSION 0.3.7 LANGUAGES CXX) # the release workflow checks a release branch against this
 
 add_library(x3gps SHARED src/x3gps.cpp src/menu.cpp)
 target_include_directories(x3gps PRIVATE vendor)
@@ -26,3 +26,10 @@ target_compile_features(route_score_test PRIVATE cxx_std_20)
 target_compile_options(route_score_test PRIVATE /W4 /permissive- /utf-8)
 target_compile_definitions(route_score_test PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 add_test(NAME route_score COMMAND route_score_test)
+
+add_executable(zoom_plan_test tests/zoom_plan_test.cpp)
+target_include_directories(zoom_plan_test PRIVATE src)
+target_compile_features(zoom_plan_test PRIVATE cxx_std_20)
+target_compile_options(zoom_plan_test PRIVATE /W4 /permissive- /utf-8)
+target_compile_definitions(zoom_plan_test PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+add_test(NAME zoom_plan COMMAND zoom_plan_test)

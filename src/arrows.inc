@@ -104,9 +104,13 @@ constexpr std::uint64_t kStoppedMs = 10000;
 // they leave the waypoint's route for a mission's, and before a mission's route counts as gone.
 constexpr std::uint64_t kOwnHeldMs = 2000, kMissionHeldMs = 750;
 constexpr float kMissionNear = 50.0f; // a mission's route further than this from the car is not one to follow yet
+constexpr float kTurnAngle = 0.45f;   // radians (~26 degrees): a bend this sharp is a turn
+constexpr int kTurnsMost = 32;        // turns kept from one reading of the route
+constexpr float kLaneOffset = 1.75f;  // metres: half a lane, where the arrows sit for the next turn
+constexpr float kLaneReach = 120.0f;  // metres: a turn further than this does not move the arrows
 
 struct ArrowSet {
-    bool on = true, pulse = true, mission = true;
+    bool on = true, pulse = true, mission = true, lane = true;
     int colour = 7, mission_colour = 9, spacing = 5, reach = 200;
 };
 struct Arrow {
@@ -215,6 +219,69 @@ float along_line(Point q, float least, float most, float& off)
     }
     off = std::sqrt(best);
     return at;
+}
+
+// --- turns of the followed line ---
+
+// The next turn along the line at or after `from` metres: how far ahead it is and its signed angle
+// in radians (positive left, negative right). False when the line bends less than kTurnAngle within
+// `reach` metres.
+bool next_turn_on_line(float from, float reach, float& distance, float& angle)
+{
+    if (g_line_n < 3)
+        return false;
+    float heading = 0.0f, total = 0.0f;
+    bool have = false;
+    int i = static_cast<int>(std::lower_bound(g_line_at + 1, g_line_at + g_line_n, from) - g_line_at) - 1;
+    if (i < 0)
+        i = 0;
+    for (; i + 1 < g_line_n; ++i) {
+        const Point a = g_line[i], b = g_line[i + 1];
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        if (std::hypot(dx, dy) < 1.0f)
+            continue;
+        const float h = std::atan2(dy, dx);
+        if (have) {
+            float d = h - heading;
+            while (d > 3.14159265f)
+                d -= 6.2831853f;
+            while (d < -3.14159265f)
+                d += 6.2831853f;
+            total += d;
+            if (std::fabs(total) >= kTurnAngle) {
+                distance = g_line_at[i] - from;
+                angle = total;
+                return distance <= reach;
+            }
+        }
+        heading = h;
+        have = true;
+    }
+    return false;
+}
+
+// The next turn of the followed route ahead of `car` (for the zoom): distance along the route and
+// signed angle. False when there is no route, the car is not on it, or no turn is within `reach`.
+bool next_turn_ahead(Point car, float reach, float& distance, float& angle)
+{
+    if (!read_line(reach + 60.0f))
+        return false;
+    float off = 0.0f;
+    const float here = along_line(car, 0.0f, 80.0f, off);
+    if (off > 25.0f)
+        return false;
+    return next_turn_on_line(here, reach, distance, angle);
+}
+
+// The lane the arrows lie in at `s` metres along the line, as a lateral offset in metres: the right
+// lane by default (right-hand traffic), the left one when the next turn within kLaneReach is a left
+// turn, so the arrows sit in the lane the turn needs.
+float lane_offset(float s)
+{
+    float distance = 0.0f, angle = 0.0f;
+    if (next_turn_on_line(s, kLaneReach, distance, angle) && angle > 0.0f)
+        return -kLaneOffset; // left turn: left lane
+    return kLaneOffset;      // right turn or straight on: right lane
 }
 
 // --- the game's icons ---
@@ -405,6 +472,7 @@ bool arrow_settings(std::uint64_t now)
     now_set.on = option(L"arrows", true);
     now_set.pulse = option(L"arrows_pulse", true);
     now_set.mission = option(L"arrows_mission", true);
+    now_set.lane = option(L"arrows_lane", true);
     now_set.mission_colour = number(L"arrows_mission_colour", 9, 0, kArrowColourCount - 1);
     now_set.colour = number(L"arrows_colour", 7, 0, kArrowColourCount - 1);
     now_set.spacing = number(L"arrows_spacing", 5, 3, 10);
@@ -469,10 +537,14 @@ void layout(Point car)
         const float dx = after.x - before.x, dy = after.y - before.y, length = std::hypot(dx, dy);
         if (length < 0.01f)
             continue;
+        const float ux = dx / length, uy = dy / length;
+        // the lane for the next turn: to the right of the direction of travel is (uy, -ux)
+        const float lane = g_set.lane ? lane_offset(s) : 0.0f;
         g_wants[g_want_n++] = {on,
-                               {(before.x + 2.0f * on.x + after.x) / 4.0f, (before.y + 2.0f * on.y + after.y) / 4.0f,
+                               {(before.x + 2.0f * on.x + after.x) / 4.0f + uy * lane,
+                                (before.y + 2.0f * on.y + after.y) / 4.0f - ux * lane,
                                 (before.z + 2.0f * on.z + after.z) / 4.0f},
-                               dx / length, dy / length, s - here};
+                               ux, uy, s - here};
     }
     // An arrow laid where the road had not loaded yet is laid again once it has: two looked at, four times a second.
     if (const std::uint64_t now = GetTickCount64(); now - g_reground_at >= 250) {

@@ -22,6 +22,26 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.7 (fork by igorfradi)
+
+### Added
+
+- **Dynamic minimap zoom while driving** (`minimap_zoom_dynamic = 1`, menu row "Dynamic zoom (speed,
+  turns)"). The driving zoom (the `minimap_zoom_driving` setting, 100 % by default) is now a base:
+  the zoom pulls out with speed (up to 40 % further out at 45 m/s) and a little further out again as
+  a turn of the route comes within 100 m (up to 22 % more, scaled by how sharp it is), so the lane
+  for the turn is in view. It eases toward the target instead of jumping. On foot the zoom stays
+  `minimap_zoom`. Set it to 0 for the old fixed zoom.
+- **Arrows in the lane of the next turn** (`arrows_lane = 1`, menu row "Arrows in the turn's lane").
+  The chevrons sit 1.75 m to the right of the route's line (right-hand traffic), and move to the
+  left lane within 120 m of a left turn, so the arrows point from the lane the turn needs. Turn
+  detection sums the heading change along the route (a bend of 0.45 rad or more is a turn).
+
+### Changed
+
+- `x3gps.log` prints the dynamic zoom's inputs once when driving starts ("minimap zoom dynamic:
+  speed ... m/s, driving setting ... %").
+
 ## 0.3.6 (fork by igorfradi)
 
 ### Changed

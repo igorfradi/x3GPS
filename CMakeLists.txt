@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(x3gps VERSION 0.3.5 LANGUAGES CXX) # the release workflow checks a release branch against this
+project(x3gps VERSION 0.3.6 LANGUAGES CXX) # the release workflow checks a release branch against this
 
 add_library(x3gps SHARED src/x3gps.cpp src/menu.cpp)
 target_include_directories(x3gps PRIVATE vendor)
@@ -19,3 +19,10 @@ target_compile_features(arrows_test PRIVATE cxx_std_20)
 target_compile_options(arrows_test PRIVATE /W4 /permissive- /utf-8 /wd4505) # 4505: the parts of arrows.inc it does not call
 target_compile_definitions(arrows_test PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 add_test(NAME arrows COMMAND arrows_test)
+
+add_executable(route_score_test tests/route_score_test.cpp)
+target_include_directories(route_score_test PRIVATE src)
+target_compile_features(route_score_test PRIVATE cxx_std_20)
+target_compile_options(route_score_test PRIVATE /W4 /permissive- /utf-8)
+target_compile_definitions(route_score_test PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+add_test(NAME route_score COMMAND route_score_test)

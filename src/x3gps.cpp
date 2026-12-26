@@ -24,6 +24,7 @@
 
 #include "native_hook.hpp"
 #include "x3gps.hpp"
+#include "route_score.hpp"
 
 namespace {
 
@@ -55,9 +56,23 @@ constexpr std::uint8_t kBlipKind = 4;
 // left a ride stuck on "Confirm Destination" (found by GTAVIMap, github.com/sizzlins/gtavimap-native, #40).
 constexpr int kWaypointSlot = 0, kTrialSlot = 3;
 constexpr std::uint32_t kHelperStyle = 0x1857A152; // "blip_style_objective", a style the game ships
-constexpr float kRings[] = {14.0f, 28.0f};         // metres from the pin
-constexpr int kDirections = 8;
-constexpr int kTrials = kDirections * static_cast<int>(std::size(kRings));
+// Trial destinations around the pin, as (ring metres, angle from the road's heading at the pin).
+// The two sides of the road (first two) are tried first, then the other side on the far ring, then
+// the two directions along the road, then the diagonals: the candidates most likely to win come
+// first so an early stop is possible after four of them.
+struct TrialOffset {
+    float ring;
+    float angle;
+};
+constexpr TrialOffset kTrialOffsets[] = {
+    {14.0f, 1.5707964f}, {14.0f, -1.5707964f}, {28.0f, 1.5707964f}, {28.0f, -1.5707964f},
+    {14.0f, 0.0f},       {14.0f, 3.1415927f},  {28.0f, 0.0f},       {28.0f, 3.1415927f},
+    {14.0f, 0.7853982f}, {14.0f, -0.7853982f}, {14.0f, 2.3561945f}, {14.0f, -2.3561945f},
+    {28.0f, 0.7853982f}, {28.0f, -0.7853982f}, {28.0f, 2.3561945f}, {28.0f, -2.3561945f},
+};
+constexpr int kTrials = static_cast<int>(std::size(kTrialOffsets));
+constexpr int kStopEvery = 4;        // candidates tried before a gain ends the search
+constexpr int kCurveSamples = 96;    // points read per route when measuring its turn
 constexpr float kEndSlack = 30.0f; // a trial route may end this much farther from the pin than the game's
 constexpr float kMinGain = 60.0f;       // and be this many metres...
 constexpr float kMinGainShare = 0.10f;  // ...and this share shorter than the game's own
@@ -372,20 +387,31 @@ bool route_end(int slot, Point& out)
     return true;
 }
 
-// Total turn along a slot's route, in radians: the sum of the absolute heading changes between
-// consecutive segments, skipping points closer than 5 m to the last kept one (noise). -1 if the
-// points cannot be read.
-float route_curvature(int slot)
+// The turn of a slot's route: radians is the plain sum of the absolute heading changes between
+// consecutive segments; weighted is the same sum through route_score::turn_weight (sharp turns and
+// about-turns count for more). Points closer than 5 m to the last kept one are skipped as noise,
+// and at most kCurveSamples points are read. radians is -1 when the points cannot be read.
+struct TurnMeasure {
+    float radians = 0.0f;
+    float weighted = 0.0f;
+    bool readable = true;
+};
+
+TurnMeasure route_curvature(int slot)
 {
+    TurnMeasure out{};
     Call count;
     count.push_i32(slot);
-    if (!count.run(n_count))
-        return -1.0f;
+    if (!count.run(n_count)) {
+        out.radians = out.weighted = -1.0f;
+        out.readable = false;
+        return out;
+    }
     const int points = static_cast<std::int32_t>(count.returns[0]);
     if (points < 3)
-        return 0.0f;
-    const int step = points > 240 ? points / 240 : 1;
-    float total = 0.0f, anchor_x = 0.0f, anchor_y = 0.0f, heading = 0.0f;
+        return out;
+    const int step = points > kCurveSamples ? points / kCurveSamples : 1;
+    float total = 0.0f, weighted = 0.0f, anchor_x = 0.0f, anchor_y = 0.0f, heading = 0.0f;
     bool have_anchor = false, have_heading = false;
     for (int i = 0; i < points; i += step) {
         int index = i;
@@ -394,8 +420,11 @@ float route_curvature(int slot)
         point.push_i32(slot);
         point.push_u64(reinterpret_cast<std::uint64_t>(&index));
         point.push_u64(reinterpret_cast<std::uint64_t>(at));
-        if (!point.run(n_point) || !(point.returns[0] & 0xFF))
-            return -1.0f;
+        if (!point.run(n_point) || !(point.returns[0] & 0xFF)) {
+            out.radians = out.weighted = -1.0f;
+            out.readable = false;
+            return out;
+        }
         const float x = at[0], y = at[1];
         if (!have_anchor) {
             anchor_x = x;
@@ -414,13 +443,16 @@ float route_curvature(int slot)
             while (d < -3.14159265f)
                 d += 6.2831853f;
             total += std::fabs(d);
+            weighted += route_score::turn_weight(d);
         }
         heading = h;
         have_heading = true;
         anchor_x = x;
         anchor_y = y;
     }
-    return total;
+    out.radians = total;
+    out.weighted = weighted;
+    return out;
 }
 
 // Metres of extra route one radian of turn is worth when fewer_curves is on (0 when it is off).
@@ -432,10 +464,14 @@ float curve_penalty()
     return static_cast<float>(penalty < 0 ? 0 : penalty);
 }
 
-// What the route costs under the current rules: metres, plus the turn penalty when it is on.
-float route_cost(float length, float curvature)
+// What the route costs under the current rules. fewer_curves off: its metres (what upstream
+// compares). On: its metres, the metres left from the route's end to the pin (so a trial cannot win
+// by simply ending farther from the pin), and the weighted turn times the penalty.
+float route_cost(float length, float end_distance, const TurnMeasure& turn)
 {
-    return length + curve_penalty() * (curvature > 0.0f ? curvature : 0.0f);
+    const float penalty = curve_penalty();
+    const float weighted = (turn.readable && turn.weighted > 0.0f) ? turn.weighted : 0.0f;
+    return route_score::cost(length, end_distance > 0.0f ? end_distance : 0.0f, weighted, penalty);
 }
 
 // Research ("test_kinds = 1"): the kinds of the road nodes along a slot's route, with how many
@@ -562,12 +598,54 @@ bool g_have_job = false;         // g_job is a waypoint's request
 std::uint32_t g_settings = ~0u;  // as last seen by the tick
 std::uint32_t g_paused_plan = ~0u; // the settings paused_tick last planned for, ~0 when it has not since a script's tick
 
+// The direction of the road nearest the pin, in radians, and how many lanes the node there has.
+// Trial destinations are placed relative to it so the two sides of the road are always tried first
+// whatever its bearing; 0 (compass north) when the node cannot be read.
+struct PinRoad {
+    float heading = 0.0f;
+    std::int32_t lanes = 0;
+    bool found = false;
+};
+
+PinRoad pin_road(const Point& at)
+{
+    PinRoad road;
+    float heading = 0.0f;
+    std::int32_t lanes = 0;
+    Call node;
+    node.push_point(at);
+    node.push_i32(1);
+    node.push_u64(reinterpret_cast<std::uint64_t>(&heading));
+    node.push_u64(reinterpret_cast<std::uint64_t>(&lanes));
+    node.push_i32(1);
+    node.push_f32(3.0f);
+    node.push_u64(0);
+    if (!node.run(n_node))
+        return road;
+    const std::int32_t id = static_cast<std::int32_t>(node.returns[0]);
+    if (id == -1 || (id & 0xFFFF) == 0xFFFF)
+        return road;
+    if (!std::isfinite(heading))
+        return road;
+    if (std::fabs(heading) > 6.3f && std::fabs(heading) <= 360.0f) // degrees, should a build report so
+        heading *= 0.017453293f;
+    while (heading < 0.0f)
+        heading += 6.2831853f;
+    while (heading >= 6.2831853f)
+        heading -= 6.2831853f;
+    road.heading = heading;
+    road.lanes = lanes;
+    road.found = true;
+    return road;
+}
+
+float g_road_heading = 0.0f;
+
 Point trial_point(int trial)
 {
-    const float ring = kRings[trial / kDirections];
-    static constexpr int kOrder[kDirections] = {0, 4, 2, 6, 1, 5, 3, 7}; // opposite sides first
-    const float angle = 6.2831853f * static_cast<float>(kOrder[trial % kDirections]) / kDirections;
-    return {g_pin.x + ring * std::cos(angle), g_pin.y + ring * std::sin(angle), g_pin.z};
+    const TrialOffset& o = kTrialOffsets[trial];
+    const float angle = g_road_heading + o.angle;
+    return {g_pin.x + o.ring * std::cos(angle), g_pin.y + o.ring * std::sin(angle), g_pin.z};
 }
 
 void begin_trial()
@@ -711,20 +789,21 @@ void on_tick()
             return;
         }
         g_game_length = route_length(kWaypointSlot);
-        g_game_curv = route_curvature(kWaypointSlot);
-        if (g_game_curv < 0.0f)
-            g_game_curv = 0.0f;
-        g_game_cost = route_cost(g_game_length, g_game_curv);
+        const TurnMeasure game_turn = route_curvature(kWaypointSlot);
+        g_game_curv = game_turn.readable && game_turn.radians > 0.0f ? game_turn.radians : 0.0f;
+        Point game_end;
+        const bool have_pin = blip_coords(g_job.waypoint, g_pin);
+        const bool have_end = route_end(kWaypointSlot, game_end);
+        g_game_end = (have_pin && have_end) ? std::hypot(game_end.x - g_pin.x, game_end.y - g_pin.y) : 0.0f;
+        g_game_cost = route_cost(g_game_length, g_game_end, game_turn);
         g_phase = Phase::Idle;
-        log("route %.0f m, %.1f rad of turn (cost %.0f)", g_game_length, g_game_curv, g_game_cost);
+        log("route %.0f m, %.1f rad of turn, ends %.0f m from the pin (cost %.0f)", g_game_length, g_game_curv, g_game_end, g_game_cost);
         if (option(L"test_kinds", false))
             log_kinds(kWaypointSlot);
         if (!(settings() & 1))
             return;
-        Point game_end;
-        if (g_game_length < kTooShort || !blip_coords(g_job.waypoint, g_pin) || !route_end(kWaypointSlot, game_end))
+        if (g_game_length < kTooShort || !have_pin || !have_end)
             return;
-        g_game_end = std::hypot(game_end.x - g_pin.x, game_end.y - g_pin.y);
         Call add;
         add.push_u32(kHelperStyle);
         add.push_point(g_pin);
@@ -751,6 +830,10 @@ void on_tick()
         g_trial = 0;
         g_clear = false;
         g_trials_began = GetTickCount64();
+        const PinRoad road = pin_road(g_pin);
+        g_road_heading = road.found ? road.heading : 0.0f;
+        log("pin road heading %.2f rad, %d lanes (%s), %d trial destinations", g_road_heading, road.lanes,
+            road.found ? "node read" : "compass fallback", kTrials);
         g_phase = Phase::Trial;
         begin_trial();
     } else if (g_phase == Phase::Trial) {
@@ -758,27 +841,36 @@ void on_tick()
         if (!ready && GetTickCount64() - g_trial_began < kTrialMs)
             return;
         Point end;
-        if (ready && route_end(kTrialSlot, end) && std::hypot(end.x - g_pin.x, end.y - g_pin.y) <= g_game_end + kEndSlack) {
+        const bool fewer = curve_penalty() > 0.0f;
+        if (ready && route_end(kTrialSlot, end)) {
+            const float end_dist = std::hypot(end.x - g_pin.x, end.y - g_pin.y);
             const float length = route_length(kTrialSlot);
-            float curv = route_curvature(kTrialSlot);
-            if (curv < 0.0f)
-                curv = 0.0f;
-            const float cost = route_cost(length, curv);
-            if (length > 0.0f && (g_best_length <= 0.0f || cost < g_best_cost)) {
-                g_best_length = length;
-                g_best_curv = curv;
-                g_best_cost = cost;
-                g_best = trial_point(g_trial);
-                g_clear = cost < g_game_cost * (1.0f - kClearGain);
+            // A route already at least as costly as the game's cannot win (turns only add to the
+            // cost), so its points are not read at all: that is what keeps the search quick.
+            const bool plausible = length > 0.0f && end_dist <= g_game_end + kEndSlack
+                && length + (fewer ? end_dist : 0.0f) < g_game_cost;
+            if (plausible) {
+                const TurnMeasure turn = route_curvature(kTrialSlot);
+                const float cost = route_cost(length, end_dist, turn);
+                if (g_best_length <= 0.0f || cost < g_best_cost) {
+                    g_best_length = length;
+                    g_best_curv = turn.readable && turn.radians > 0.0f ? turn.radians : 0.0f;
+                    g_best_cost = cost;
+                    g_best = trial_point(g_trial);
+                    g_clear = cost < g_game_cost * (1.0f - kClearGain);
+                }
             }
         }
-        // Done early when a trial was clearly the better side, or the near ring found a gain at all.
+        // Done early when a trial was clearly the better side, or when every kStopEvery candidates
+        // (the two perpendicular sides on both rings come first) brought a gain at all.
         const bool gain = g_best_length > 0.0f && g_game_cost - g_best_cost >= kMinGain
             && g_game_cost - g_best_cost >= g_game_cost * kMinGainShare;
-        if (++g_trial < kTrials && !g_clear && !(gain && g_trial % kDirections == 0))
+        if (g_trial + 1 < kTrials && !g_clear && !(gain && (g_trial + 1) % kStopEvery == 0)) {
+            ++g_trial;
             begin_trial();
-        else
+        } else {
             finish();
+        }
     }
 }
 

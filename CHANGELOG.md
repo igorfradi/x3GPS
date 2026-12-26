@@ -22,6 +22,24 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.6 (fork by igorfradi)
+
+### Changed
+
+- **Fewer curves scores the route it should.** Turn cost now weighs sharp turns more per radian
+  (a right angle costs 2.35 weighted radians instead of 1.57) and charges an extra 2.5 for an
+  about-turn, so two gentle bends are preferred to one right angle and a U-turn is only taken when
+  nothing else comes close. The metres from the route's end to the pin are now part of the cost when
+  `fewer_curves` is on, so a trial cannot win just by ending farther from the pin.
+- **Faster search.** Trial destinations are placed relative to the road's heading at the pin
+  (nearest-node heading), so the two sides of the road are tried first whatever the street's
+  bearing: the two perpendicular sides on both rings, then along the road, then the diagonals. The
+  search stops as soon as a gain is found at every 4 candidates. A trial whose length alone is
+  already at least the game route's cost is dropped without reading its route points, and the turn
+  is measured on at most 96 points per route (was 240).
+- `x3gps.log` now prints the pin's road heading/lanes, how many trial destinations are used, and the
+  game route's distance from its end to the pin; a new `route_score` test checks the weights.
+
 ## 0.3.5 (fork by igorfradi)
 
 ### Fixed

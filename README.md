@@ -11,7 +11,7 @@
 x3GPS makes the map's GPS take a sensible way to your waypoint, lays arrows on the road along
 the route, and lets you set the minimap's zoom. It is one DLL with its own in-game menu: no script extender, nothing else to install.
 
-> ### Fork note (igorfradi/x3GPS)
+> ### Fork note (igorfradi/x3gps-fewer-curves)
 >
 > This fork is [Alexr03/x3GPS](https://github.com/Alexr03/x3GPS) 0.3.3 plus one option:
 > **fewer curves** (`fewer_curves`, version 0.3.6), plus a fix to run under larp-more-better 0.9's converted `larp.exe`. It keeps everything upstream 0.3.3 added

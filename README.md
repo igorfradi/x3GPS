@@ -13,8 +13,9 @@ the route, and lets you set the minimap's zoom. It is one DLL with its own in-ga
 
 > ### Fork note (igorfradi/x3GPS)
 >
-> This fork is [Alexr03/x3GPS](https://github.com/Alexr03/x3GPS) 0.3.2 plus one option:
-> **fewer curves** (`fewer_curves`, version 0.3.3).
+> This fork is [Alexr03/x3GPS](https://github.com/Alexr03/x3GPS) 0.3.3 plus one option:
+> **fewer curves** (`fewer_curves`, version 0.3.4). It keeps everything upstream 0.3.3 added
+> (mission route arrows, taxi/RydeMe ride fixes, trial route in GPS slot 3).
 >
 > The upstream mod tries 16 trial routes around the pin and keeps the shortest one. With
 > `fewer_curves = 1` a route is scored as its metres plus `curve_penalty` metres for every radian

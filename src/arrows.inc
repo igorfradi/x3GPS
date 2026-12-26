@@ -104,14 +104,15 @@ constexpr std::uint64_t kStoppedMs = 10000;
 // they leave the waypoint's route for a mission's, and before a mission's route counts as gone.
 constexpr std::uint64_t kOwnHeldMs = 2000, kMissionHeldMs = 750;
 constexpr float kMissionNear = 50.0f; // a mission's route further than this from the car is not one to follow yet
-constexpr float kTurnAngle = 0.45f;   // radians (~26 degrees): a bend this sharp is a turn
+constexpr float kTurnAngle = 0.45f;   // radians (~26 degrees): the default of arrows_lane_turn_deg
 constexpr int kTurnsMost = 32;        // turns kept from one reading of the route
-constexpr float kLaneOffset = 1.75f;  // metres: half a lane, where the arrows sit for the next turn
-constexpr float kLaneReach = 120.0f;  // metres: a turn further than this does not move the arrows
+// The lane's settings (x3gps.ini): arrows_lane_offset in centimetres (half a lane), arrows_lane_reach
+// in metres (a turn further than this does not move the arrows), arrows_lane_turn_deg the bend that
+// counts as a turn.
 
 struct ArrowSet {
     bool on = true, pulse = true, mission = true, lane = true;
-    int colour = 7, mission_colour = 9, spacing = 5, reach = 200;
+    int colour = 7, mission_colour = 9, spacing = 5, reach = 200, opacity = 100;
 };
 struct Arrow {
     int slot = -1;  // the game's icon slot; -1: the record is free
@@ -141,6 +142,7 @@ std::uint32_t* g_names[kNameSpots] = {};   // where our kind's colour names and 
 std::uint32_t* g_kicks[kKickSpots] = {};
 std::uint32_t g_names_was[kNameSpots] = {};
 int g_strength = 0, g_target = 0, g_serial = 0, g_reground = 0, g_arrows_out = 0;
+int g_opacity_applied = -1; // the arrows_opacity the icons were last faded to
 std::uint64_t g_set_read = 0, g_looked = 0, g_state_read = 0, g_layout_at = 0, g_still_since = 0, g_pulse_step = 0,
               g_reground_at = 0;
 Point g_layout_car, g_still_at;
@@ -226,7 +228,7 @@ float along_line(Point q, float least, float most, float& off)
 // The next turn along the line at or after `from` metres: how far ahead it is and its signed angle
 // in radians (positive left, negative right). False when the line bends less than kTurnAngle within
 // `reach` metres.
-bool next_turn_on_line(float from, float reach, float& distance, float& angle)
+bool next_turn_on_line(float from, float reach, float& distance, float& angle, float turn_angle = kTurnAngle)
 {
     if (g_line_n < 3)
         return false;
@@ -248,7 +250,7 @@ bool next_turn_on_line(float from, float reach, float& distance, float& angle)
             while (d < -3.14159265f)
                 d += 6.2831853f;
             total += d;
-            if (std::fabs(total) >= kTurnAngle) {
+            if (std::fabs(total) >= turn_angle) {
                 distance = g_line_at[i] - from;
                 angle = total;
                 return distance <= reach;
@@ -274,14 +276,17 @@ bool next_turn_ahead(Point car, float reach, float& distance, float& angle)
 }
 
 // The lane the arrows lie in at `s` metres along the line, as a lateral offset in metres: the right
-// lane by default (right-hand traffic), the left one when the next turn within kLaneReach is a left
-// turn, so the arrows sit in the lane the turn needs.
+// lane by default (right-hand traffic), the left one when the next turn within arrows_lane_reach is
+// a left turn, so the arrows sit in the lane the turn needs.
 float lane_offset(float s)
 {
+    const float offset = static_cast<float>(ini_int(L"arrows_lane_offset", 175)) / 100.0f;
+    const float reach = static_cast<float>(ini_int(L"arrows_lane_reach", 120));
+    const float turn_angle = static_cast<float>(ini_int(L"arrows_lane_turn_deg", 26)) * 0.017453293f;
     float distance = 0.0f, angle = 0.0f;
-    if (next_turn_on_line(s, kLaneReach, distance, angle) && angle > 0.0f)
-        return -kLaneOffset; // left turn: left lane
-    return kLaneOffset;      // right turn or straight on: right lane
+    if (next_turn_on_line(s, reach, distance, angle, turn_angle) && angle > 0.0f)
+        return -offset; // left turn: left lane
+    return offset;      // right turn or straight on: right lane
 }
 
 // --- the game's icons ---
@@ -378,6 +383,8 @@ bool lay(Arrow& a)
     a.slot = slot;
     a.at[0] = d.at[0], a.at[1] = d.at[1], a.at[2] = d.at[2];
     a.shown = kFull;
+    if (g_set.opacity < 100 && ours(a))
+        reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(a.slot, static_cast<float>(g_set.opacity) / 100.0f);
     ++g_arrows_out;
     return true;
 }
@@ -477,6 +484,7 @@ bool arrow_settings(std::uint64_t now)
     now_set.colour = number(L"arrows_colour", 7, 0, kArrowColourCount - 1);
     now_set.spacing = number(L"arrows_spacing", 5, 3, 10);
     now_set.reach = number(L"arrows_distance", 200, 50, 600);
+    now_set.opacity = number(L"arrows_opacity", 100, 0, 100);
     if (now_set.reach > (kArrowMost - 3) * now_set.spacing)
         now_set.reach = (kArrowMost - 3) * now_set.spacing; // as far as the game's icons go
     const bool changed = now_set.spacing != g_set.spacing || now_set.reach != g_set.reach; // what lays them afresh
@@ -694,12 +702,14 @@ void arrows_step()
         const float share = (a.ahead - kGone) / kFadeOver;
         const int near_step = share >= 1.0f ? kFull : share <= 0.0f ? 0 : static_cast<int>(std::ceil(share * kFull));
         const int want = near_step < g_strength ? near_step : g_strength;
-        if (want == a.shown)
+        if (want == a.shown && g_set.opacity == g_opacity_applied)
             continue;
         if (ours(a))
-            reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(a.slot, static_cast<float>(want) / kFull);
+            reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(
+                a.slot, static_cast<float>(want) / kFull * static_cast<float>(g_set.opacity) / 100.0f);
         a.shown = static_cast<std::uint8_t>(want);
     }
+    g_opacity_applied = g_set.opacity;
     if (!g_strength && !g_target && g_arrows_out)
         clear_arrows();
 }

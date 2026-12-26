@@ -22,6 +22,31 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.8 (fork by igorfradi)
+
+### Added
+
+- **Every fork addition is now a setting**, in `x3gps.ini` and as a row in the menu (the menu now
+  scrolls: 14 rows on screen, PgUp/PgDn page, the header shows `row / 43`):
+  - `arrows_opacity` (0..100 %, default 100): how see-through the arrows are.
+  - `curve_penalty`, `curve_sharp_deg` (34), `curve_sharp_extra` (80 %), `curve_uturn_deg` (109),
+    `curve_uturn_extra` (250 %), `curve_end_distance` (1): the fewer-curves scoring.
+  - `route_min_gain` (60 m), `route_min_gain_share` (10 %), `route_clear_gain` (25 %),
+    `route_stop_every` (4), `route_ring_near` (14 m), `route_ring_far` (28 m), `route_trial_ms`
+    (2500), `route_curve_samples` (96), `route_end_slack` (30 m), `route_too_short` (150 m): the
+    search around the pin.
+  - `zoom_speed_full` (45 m/s), `zoom_speed_share` (40 %), `zoom_turn_reach` (100 m),
+    `zoom_turn_share` (22 %), `zoom_turn_full_deg` (69), `zoom_ease` (35 %): the dynamic zoom.
+  - `arrows_lane_offset` (175 cm), `arrows_lane_reach` (120 m), `arrows_lane_turn_deg` (26): the
+    lane arrows.
+- Rows whose feature is off are dimmed (e.g. the zoom rows when `minimap_zoom_dynamic` is 0).
+- `gps` in x3Console lists and sets all of them (`gps arrows_opacity 60`).
+
+### Changed
+
+- `route_score.hpp` takes its weights as a `Weights` struct and `cost()` takes a `charge_end` flag;
+  `zoom_plan.hpp` takes a `Plan` struct. Unit tests cover the settings.
+
 ## 0.3.7 (fork by igorfradi)
 
 ### Added

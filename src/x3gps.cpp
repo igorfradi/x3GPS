@@ -62,24 +62,30 @@ constexpr std::uint32_t kHelperStyle = 0x1857A152; // "blip_style_objective", a 
 // the two directions along the road, then the diagonals: the candidates most likely to win come
 // first so an early stop is possible after four of them.
 struct TrialOffset {
-    float ring;
+    int ring; // 0: route_ring_near, 1: route_ring_far
     float angle;
 };
 constexpr TrialOffset kTrialOffsets[] = {
-    {14.0f, 1.5707964f}, {14.0f, -1.5707964f}, {28.0f, 1.5707964f}, {28.0f, -1.5707964f},
-    {14.0f, 0.0f},       {14.0f, 3.1415927f},  {28.0f, 0.0f},       {28.0f, 3.1415927f},
-    {14.0f, 0.7853982f}, {14.0f, -0.7853982f}, {14.0f, 2.3561945f}, {14.0f, -2.3561945f},
-    {28.0f, 0.7853982f}, {28.0f, -0.7853982f}, {28.0f, 2.3561945f}, {28.0f, -2.3561945f},
+    {0, 1.5707964f}, {0, -1.5707964f}, {1, 1.5707964f}, {1, -1.5707964f},
+    {0, 0.0f},       {0, 3.1415927f},  {1, 0.0f},       {1, 3.1415927f},
+    {0, 0.7853982f}, {0, -0.7853982f}, {0, 2.3561945f}, {0, -2.3561945f},
+    {1, 0.7853982f}, {1, -0.7853982f}, {1, 2.3561945f}, {1, -2.3561945f},
 };
 constexpr int kTrials = static_cast<int>(std::size(kTrialOffsets));
-constexpr int kStopEvery = 4;        // candidates tried before a gain ends the search
-constexpr int kCurveSamples = 96;    // points read per route when measuring its turn
-constexpr float kEndSlack = 30.0f; // a trial route may end this much farther from the pin than the game's
-constexpr float kMinGain = 60.0f;       // and be this many metres...
-constexpr float kMinGainShare = 0.10f;  // ...and this share shorter than the game's own
-constexpr float kTooShort = 150.0f;     // routes this short are left alone
-constexpr float kClearGain = 0.25f;     // a trial this much shorter is the other carriageway: stop looking
-constexpr std::uint64_t kTrialMs = 2500; // a trial with no route by then is given up
+int ini_int(const wchar_t* name, int otherwise); // defined below
+// The search's settings, each read from x3gps.ini with the default shown (the menu's rows use the
+// same names). route_stop_every: candidates tried before a gain ends the search; route_curve_samples:
+// points read per route when measuring its turn.
+float route_min_gain() { return static_cast<float>(ini_int(L"route_min_gain", 60)); }
+float route_min_gain_share() { return static_cast<float>(ini_int(L"route_min_gain_share", 10)) / 100.0f; }
+float route_clear_gain() { return static_cast<float>(ini_int(L"route_clear_gain", 25)) / 100.0f; }
+int route_stop_every() { const int n = ini_int(L"route_stop_every", 4); return n < 1 ? 1 : n; }
+float route_ring_near() { return static_cast<float>(ini_int(L"route_ring_near", 14)); }
+float route_ring_far() { return static_cast<float>(ini_int(L"route_ring_far", 28)); }
+std::uint64_t route_trial_ms() { return static_cast<std::uint64_t>(ini_int(L"route_trial_ms", 2500)); }
+int route_curve_samples() { const int n = ini_int(L"route_curve_samples", 96); return n < 8 ? 8 : n; }
+float route_end_slack() { return static_cast<float>(ini_int(L"route_end_slack", 30)); }
+float route_too_short() { return static_cast<float>(ini_int(L"route_too_short", 150)); }
 constexpr std::uint32_t joaat(const char* text)
 {
     std::uint32_t h = 0;
@@ -135,7 +141,7 @@ int ini_int(const wchar_t* name, int otherwise)
         int otherwise, value;
         std::uint32_t generation;
     };
-    static Kept kept[32];
+    static Kept kept[128];
     static int count = 0;
     const std::uint32_t generation = ini_generation();
     AcquireSRWLockExclusive(&g_ini_lock);
@@ -391,8 +397,9 @@ bool route_end(int slot, Point& out)
 
 // The turn of a slot's route: radians is the plain sum of the absolute heading changes between
 // consecutive segments; weighted is the same sum through route_score::turn_weight (sharp turns and
-// about-turns count for more). Points closer than 5 m to the last kept one are skipped as noise,
-// and at most kCurveSamples points are read. radians is -1 when the points cannot be read.
+// about-turns count for more, by the curve_sharp_deg/curve_sharp_extra/curve_uturn_deg/
+// curve_uturn_extra settings). Points closer than 5 m to the last kept one are skipped as noise,
+// and at most route_curve_samples points are read. radians is -1 when the points cannot be read.
 struct TurnMeasure {
     float radians = 0.0f;
     float weighted = 0.0f;
@@ -412,7 +419,13 @@ TurnMeasure route_curvature(int slot)
     const int points = static_cast<std::int32_t>(count.returns[0]);
     if (points < 3)
         return out;
-    const int step = points > kCurveSamples ? points / kCurveSamples : 1;
+    const int samples = route_curve_samples();
+    const int step = points > samples ? points / samples : 1;
+    const route_score::Weights weights{
+        static_cast<float>(ini_int(L"curve_sharp_deg", 34)) * 0.017453293f,
+        static_cast<float>(ini_int(L"curve_sharp_extra", 80)) / 100.0f,
+        static_cast<float>(ini_int(L"curve_uturn_deg", 109)) * 0.017453293f,
+        static_cast<float>(ini_int(L"curve_uturn_extra", 250)) / 100.0f};
     float total = 0.0f, weighted = 0.0f, anchor_x = 0.0f, anchor_y = 0.0f, heading = 0.0f;
     bool have_anchor = false, have_heading = false;
     for (int i = 0; i < points; i += step) {
@@ -445,7 +458,7 @@ TurnMeasure route_curvature(int slot)
             while (d < -3.14159265f)
                 d += 6.2831853f;
             total += std::fabs(d);
-            weighted += route_score::turn_weight(d);
+            weighted += route_score::turn_weight(d, weights);
         }
         heading = h;
         have_heading = true;
@@ -473,7 +486,8 @@ float route_cost(float length, float end_distance, const TurnMeasure& turn)
 {
     const float penalty = curve_penalty();
     const float weighted = (turn.readable && turn.weighted > 0.0f) ? turn.weighted : 0.0f;
-    return route_score::cost(length, end_distance > 0.0f ? end_distance : 0.0f, weighted, penalty);
+    return route_score::cost(length, end_distance > 0.0f ? end_distance : 0.0f, weighted, penalty,
+                             option(L"curve_end_distance", true));
 }
 
 // Research ("test_kinds = 1"): the kinds of the road nodes along a slot's route, with how many
@@ -646,8 +660,9 @@ float g_road_heading = 0.0f;
 Point trial_point(int trial)
 {
     const TrialOffset& o = kTrialOffsets[trial];
+    const float ring = o.ring ? route_ring_far() : route_ring_near();
     const float angle = g_road_heading + o.angle;
-    return {g_pin.x + o.ring * std::cos(angle), g_pin.y + o.ring * std::sin(angle), g_pin.z};
+    return {g_pin.x + ring * std::cos(angle), g_pin.y + ring * std::sin(angle), g_pin.z};
 }
 
 void begin_trial()
@@ -663,7 +678,7 @@ void finish()
     stop_route(kTrialSlot);
     g_phase = Phase::Idle;
     const float gain = g_game_cost - g_best_cost;
-    if (g_best_length <= 0.0f || gain < kMinGain || gain < g_game_cost * kMinGainShare) {
+    if (g_best_length <= 0.0f || gain < route_min_gain() || gain < g_game_cost * route_min_gain_share()) {
         log("kept the game's route, %.0f m, %.1f rad of turn (best other %.0f m, %.1f rad, cost %.0f, %.1f s)",
             g_game_length, g_game_curv, g_best_length, g_best_curv, g_best_cost, (GetTickCount64() - g_trials_began) / 1000.0);
         drop_helper();
@@ -804,7 +819,7 @@ void on_tick()
             log_kinds(kWaypointSlot);
         if (!(settings() & 1))
             return;
-        if (g_game_length < kTooShort || !have_pin || !have_end)
+        if (g_game_length < route_too_short() || !have_pin || !have_end)
             return;
         Call add;
         add.push_u32(kHelperStyle);
@@ -840,7 +855,7 @@ void on_tick()
         begin_trial();
     } else if (g_phase == Phase::Trial) {
         const bool ready = route_ready(kTrialSlot);
-        if (!ready && GetTickCount64() - g_trial_began < kTrialMs)
+        if (!ready && GetTickCount64() - g_trial_began < route_trial_ms())
             return;
         Point end;
         const bool fewer = curve_penalty() > 0.0f;
@@ -849,7 +864,7 @@ void on_tick()
             const float length = route_length(kTrialSlot);
             // A route already at least as costly as the game's cannot win (turns only add to the
             // cost), so its points are not read at all: that is what keeps the search quick.
-            const bool plausible = length > 0.0f && end_dist <= g_game_end + kEndSlack
+            const bool plausible = length > 0.0f && end_dist <= g_game_end + route_end_slack()
                 && length + (fewer ? end_dist : 0.0f) < g_game_cost;
             if (plausible) {
                 const TurnMeasure turn = route_curvature(kTrialSlot);
@@ -859,15 +874,15 @@ void on_tick()
                     g_best_curv = turn.readable && turn.radians > 0.0f ? turn.radians : 0.0f;
                     g_best_cost = cost;
                     g_best = trial_point(g_trial);
-                    g_clear = cost < g_game_cost * (1.0f - kClearGain);
+                    g_clear = cost < g_game_cost * (1.0f - route_clear_gain());
                 }
             }
         }
-        // Done early when a trial was clearly the better side, or when every kStopEvery candidates
-        // (the two perpendicular sides on both rings come first) brought a gain at all.
-        const bool gain = g_best_length > 0.0f && g_game_cost - g_best_cost >= kMinGain
-            && g_game_cost - g_best_cost >= g_game_cost * kMinGainShare;
-        if (g_trial + 1 < kTrials && !g_clear && !(gain && (g_trial + 1) % kStopEvery == 0)) {
+        // Done early when a trial was clearly the better side, or when every route_stop_every
+        // candidates (the two perpendicular sides on both rings come first) brought a gain at all.
+        const bool gain = g_best_length > 0.0f && g_game_cost - g_best_cost >= route_min_gain()
+            && g_game_cost - g_best_cost >= g_game_cost * route_min_gain_share();
+        if (g_trial + 1 < kTrials && !g_clear && !(gain && (g_trial + 1) % route_stop_every() == 0)) {
             ++g_trial;
             begin_trial();
         } else {
@@ -1099,10 +1114,17 @@ void minimap()
         }
     }
     if (in_car && dynamic) {
+        zoom_plan::Plan plan;
+        plan.speed_full = static_cast<float>(ini_int(L"zoom_speed_full", 45));
+        plan.speed_share = static_cast<float>(ini_int(L"zoom_speed_share", 40)) / 100.0f;
+        plan.turn_reach = static_cast<float>(ini_int(L"zoom_turn_reach", 100));
+        plan.turn_share = static_cast<float>(ini_int(L"zoom_turn_share", 22)) / 100.0f;
+        plan.turn_full = static_cast<float>(ini_int(L"zoom_turn_full_deg", 69)) * 0.017453293f;
+        const float ease_rate = static_cast<float>(ini_int(L"zoom_ease", 35)) / 100.0f;
         float turn_distance = 0.0f, turn_angle = 0.0f;
-        const bool turn = next_turn_ahead(car, zoom_plan::kTurnReach, turn_distance, turn_angle);
-        const float target = zoom_plan::driving_percent(static_cast<float>(driving), speed, turn, turn_distance, turn_angle);
-        g_zoom_dynamic = zoom_plan::ease(g_zoom_dynamic, target, 0.35f);
+        const bool turn = next_turn_ahead(car, plan.turn_reach, turn_distance, turn_angle);
+        const float target = zoom_plan::driving_percent(static_cast<float>(driving), speed, turn, turn_distance, turn_angle, plan);
+        g_zoom_dynamic = zoom_plan::ease(g_zoom_dynamic, target, ease_rate < 0.01f ? 0.01f : ease_rate);
         want = static_cast<int>(g_zoom_dynamic + 0.5f);
         if (g_zoom_logged != -2) {
             log("minimap zoom dynamic: speed %.0f m/s, driving setting %d %%", speed, driving);

@@ -59,7 +59,7 @@ constexpr Row kRows[] = {
     {L"U-turn extra", L"curve_uturn_extra", Kind::Number, 250, 0, 1000, 10, L" %", L"fewer_curves"},
     {L"Charge end-to-pin distance", L"curve_end_distance", Kind::Toggle, 1, 0, 1, 1, L"", L"fewer_curves"},
     {L"Route least gain", L"route_min_gain", Kind::Number, 60, 0, 500, 10, L" m", L"best_side"},
-    {L"Route least gain share", L"route_min_gain_share", Kind::Number, 10, 0, 100, 1, L" %", L"best_side"},
+    {L"Route least gain share", L"route_min_gain_share", Kind::Number, 3, 0, 100, 1, L" %", L"best_side"},
     {L"Route clear gain", L"route_clear_gain", Kind::Number, 25, 0, 100, 5, L" %", L"best_side"},
     {L"Route stop every", L"route_stop_every", Kind::Number, 4, 1, 16, 1, L"", L"best_side"},
     {L"Route near ring", L"route_ring_near", Kind::Number, 14, 5, 60, 1, L" m", L"best_side"},

@@ -22,6 +22,24 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.10 (fork by igorfradi)
+
+### Changed
+
+- **`route_min_gain_share` default 10 % -> 3 %** (the absolute `route_min_gain` 60 m stays). The log
+  of a test run showed the share discarding routes that were both shorter and straighter: 3875 m and
+  15.9 rad kept over 3626 m and 14.2 rad (gain 6.7 %), and 9178 m and 18.6 rad kept over 8906 m and
+  15.9 rad (gain 4.0 %). A share of 10 % of a 9 km route is 1 km, so long trips could never be
+  improved by a few hundred metres.
+
+### Added
+
+- **Early stop when every trial ends far from the pin.** When the helper blip snaps to a road far
+  from the pin (a pin off the road network), no trial of that batch can win; after `route_stop_every`
+  such trials in a row the search stops instead of reading the remaining candidates (saves 8 to
+  11 s on such pins). The log says so, and the "kept the game's route" line now shows the gain in
+  metres and per cent.
+
 ## 0.3.9 (fork by igorfradi)
 
 ### Added

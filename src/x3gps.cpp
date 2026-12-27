@@ -77,7 +77,7 @@ int ini_int(const wchar_t* name, int otherwise); // defined below
 // same names). route_stop_every: candidates tried before a gain ends the search; route_curve_samples:
 // points read per route when measuring its turn.
 float route_min_gain() { return static_cast<float>(ini_int(L"route_min_gain", 60)); }
-float route_min_gain_share() { return static_cast<float>(ini_int(L"route_min_gain_share", 10)) / 100.0f; }
+float route_min_gain_share() { return static_cast<float>(ini_int(L"route_min_gain_share", 3)) / 100.0f; }
 float route_clear_gain() { return static_cast<float>(ini_int(L"route_clear_gain", 25)) / 100.0f; }
 int route_stop_every() { const int n = ini_int(L"route_stop_every", 4); return n < 1 ? 1 : n; }
 float route_ring_near() { return static_cast<float>(ini_int(L"route_ring_near", 14)); }
@@ -610,6 +610,7 @@ float g_game_cost = 0.0f, g_best_cost = 0.0f;   // metres plus the turn penalty,
 int g_trial = 0;
 std::uint64_t g_trial_began = 0, g_trials_began = 0, g_settings_read = 0, g_asked = 0;
 bool g_clear = false; // a trial was clearly the better side
+int g_far = 0;        // trials in a row whose route ended too far from the pin to be read
 bool g_have_job = false;         // g_job is a waypoint's request
 std::uint32_t g_settings = ~0u;  // as last seen by the tick
 std::uint32_t g_paused_plan = ~0u; // the settings paused_tick last planned for, ~0 when it has not since a script's tick
@@ -679,8 +680,13 @@ void finish()
     g_phase = Phase::Idle;
     const float gain = g_game_cost - g_best_cost;
     if (g_best_length <= 0.0f || gain < route_min_gain() || gain < g_game_cost * route_min_gain_share()) {
-        log("kept the game's route, %.0f m, %.1f rad of turn (best other %.0f m, %.1f rad, cost %.0f, %.1f s)",
-            g_game_length, g_game_curv, g_best_length, g_best_curv, g_best_cost, (GetTickCount64() - g_trials_began) / 1000.0);
+        if (g_best_length <= 0.0f)
+            log("kept the game's route, %.0f m, %.1f rad of turn: no trial was read (every one ended too far from the pin or had no route, %.1f s)",
+                g_game_length, g_game_curv, (GetTickCount64() - g_trials_began) / 1000.0);
+        else
+            log("kept the game's route, %.0f m, %.1f rad of turn (best other %.0f m, %.1f rad, cost %.0f, gain %.0f = %.1f%%, %.1f s)",
+                g_game_length, g_game_curv, g_best_length, g_best_curv, g_best_cost, gain,
+                100.0f * gain / (g_game_cost > 0.0f ? g_game_cost : 1.0f), (GetTickCount64() - g_trials_began) / 1000.0);
         drop_helper();
         return;
     }
@@ -846,6 +852,7 @@ void on_tick()
         g_best_cost = 0.0f;
         g_trial = 0;
         g_clear = false;
+        g_far = 0;
         g_trials_began = GetTickCount64();
         const PinRoad road = pin_road(g_pin);
         g_road_heading = road.found ? road.heading : 0.0f;
@@ -867,6 +874,10 @@ void on_tick()
             // cost), so its points are not read at all: that is what keeps the search quick.
             const bool plausible = length > 0.0f && end_dist <= g_game_end + route_end_slack()
                 && length + (fewer ? end_dist : 0.0f) < g_game_cost;
+            if (length > 0.0f && end_dist > g_game_end + route_end_slack())
+                ++g_far; // the helper blip snapped to a road far from the pin: no trial like this can win
+            else
+                g_far = 0;
             float rad = -1.0f, weighted = -1.0f, cost = -1.0f;
             if (plausible) {
                 const TurnMeasure turn = route_curvature(kTrialSlot);
@@ -893,7 +904,8 @@ void on_tick()
         // candidates (the two perpendicular sides on both rings come first) brought a gain at all.
         const bool gain = g_best_length > 0.0f && g_game_cost - g_best_cost >= route_min_gain()
             && g_game_cost - g_best_cost >= g_game_cost * route_min_gain_share();
-        if (g_trial + 1 < kTrials && !g_clear && !(gain && (g_trial + 1) % route_stop_every() == 0)) {
+        const bool all_far = g_far >= route_stop_every(); // every candidate of this batch ends too far
+        if (g_trial + 1 < kTrials && !g_clear && !all_far && !(gain && (g_trial + 1) % route_stop_every() == 0)) {
             ++g_trial;
             begin_trial();
         } else {

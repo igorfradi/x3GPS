@@ -87,7 +87,8 @@ No route is planned while the player is on foot (the game's own behaviour), so t
 the player is in a vehicle. The game's own route is shown while they run. They stop early: at the
 first trial that is a quarter shorter than the game's route, or after every `route_stop_every`
 (default 4) candidates when one of them brought a gain of at least `route_min_gain` (60 m) and
-`route_min_gain_share` (10 %) of the game's cost. All sixteen take 4 to 10 seconds. `log_trials = 1`
+`route_min_gain_share` (3 %) of the game's cost, and after `route_stop_every` trials in a row that
+end too far from the pin (a pin off the road network). All sixteen take 4 to 10 seconds. `log_trials = 1`
 writes one line per candidate (metres, distance to the pin, radians, weighted turn, cost).
 
 **The better way, not built:** the search runs backwards from one end node (`0x531C4A0`; the call to

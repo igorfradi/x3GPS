@@ -859,6 +859,7 @@ void on_tick()
             return;
         Point end;
         const bool fewer = curve_penalty() > 0.0f;
+        const bool log_trial = option(L"log_trials", false); // research: one line per candidate
         if (ready && route_end(kTrialSlot, end)) {
             const float end_dist = std::hypot(end.x - g_pin.x, end.y - g_pin.y);
             const float length = route_length(kTrialSlot);
@@ -866,9 +867,12 @@ void on_tick()
             // cost), so its points are not read at all: that is what keeps the search quick.
             const bool plausible = length > 0.0f && end_dist <= g_game_end + route_end_slack()
                 && length + (fewer ? end_dist : 0.0f) < g_game_cost;
+            float rad = -1.0f, weighted = -1.0f, cost = -1.0f;
             if (plausible) {
                 const TurnMeasure turn = route_curvature(kTrialSlot);
-                const float cost = route_cost(length, end_dist, turn);
+                cost = route_cost(length, end_dist, turn);
+                rad = turn.readable ? turn.radians : -1.0f;
+                weighted = turn.readable ? turn.weighted : -1.0f;
                 if (g_best_length <= 0.0f || cost < g_best_cost) {
                     g_best_length = length;
                     g_best_curv = turn.readable && turn.radians > 0.0f ? turn.radians : 0.0f;
@@ -877,6 +881,13 @@ void on_tick()
                     g_clear = cost < g_game_cost * (1.0f - route_clear_gain());
                 }
             }
+            if (log_trial)
+                log("  trial %d (ring %d, %.0f deg): %.0f m, ends %.0f m, %.1f rad (weighted %.2f), cost %.0f%s",
+                    g_trial, kTrialOffsets[g_trial].ring, kTrialOffsets[g_trial].angle * 57.29578f, length, end_dist,
+                    rad, weighted, cost, plausible ? "" : " (not read)");
+        } else if (log_trial) {
+            log("  trial %d (ring %d, %.0f deg): no route", g_trial, kTrialOffsets[g_trial].ring,
+                kTrialOffsets[g_trial].angle * 57.29578f);
         }
         // Done early when a trial was clearly the better side, or when every route_stop_every
         // candidates (the two perpendicular sides on both rings come first) brought a gain at all.

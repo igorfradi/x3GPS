@@ -22,6 +22,22 @@ branch.
 - **RydeMe stuck on "Confirm Destination".** The better-side search used GPS slot 2, which RydeMe
   uses for its fare and its driver's route. It now uses slot 3. Thanks to GTAVIMap by sizzlins,
   which found this, and to @AJarland for both ride fixes (#10, #16).
+## 0.3.9 (fork by igorfradi)
+
+### Added
+
+- **`log_trials`** (ini only, default 0): writes one line per trial candidate to `x3gps.log` (ring,
+  angle, metres, distance to the pin, plain radians, weighted turn, cost, or "(not read)" when the
+  prefilter skipped it). It answers why a candidate with fewer bends did not win: whether it was
+  ever tried, what its turn measured, and what its cost was.
+
+### Fixed
+
+- README: a right angle is worth about 94 m of detour with the default weights (1.57 rad plus 80 %
+  of the part above 34 degrees), not 63 m, which was the plain-radians figure of 0.3.5.
+- `docs/gps-notes.md`: the early stop is after every `route_stop_every` (default 4) candidates when
+  a gain is found, not "after the near ring of eight".
+
 ## 0.3.8 (fork by igorfradi)
 
 ### Added

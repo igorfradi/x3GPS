@@ -14,14 +14,17 @@ the route, and lets you set the minimap's zoom. It is one DLL with its own in-ga
 > ### Fork note (igorfradi/x3gps-fewer-curves)
 >
 > This fork is [Alexr03/x3GPS](https://github.com/Alexr03/x3GPS) 0.3.3 plus one option:
-> **fewer curves** (`fewer_curves`, version 0.3.7), plus a fix to run under larp-more-better 0.9's converted `larp.exe`. It keeps everything upstream 0.3.3 added
+> **fewer curves** (`fewer_curves`, version 0.3.9), plus a fix to run under larp-more-better 0.9's converted `larp.exe`. It keeps everything upstream 0.3.3 added
 > (mission route arrows, taxi/RydeMe ride fixes, trial route in GPS slot 3).
 >
 > The upstream mod tries 16 trial routes around the pin and keeps the shortest one. With
 > `fewer_curves = 1` a route is scored as its metres plus `curve_penalty` metres for every radian
 > of turn, and the trials keep the lowest score instead of the shortest route. The default
-> `curve_penalty = 40` makes a right angle worth about 63 m of detour. The score of the game's
-> route and of the chosen one are written to `x3gps.log`, with the total turn of each in radians.
+> `curve_penalty = 40` makes a right angle worth about 94 m of detour (1.57 rad plus the sharp-turn
+> extra of 80 % above 34 degrees). The score of the game's route and of the chosen one are written
+> to `x3gps.log`, with the total turn of each in radians. `log_trials = 1` (ini only) also writes
+> one line per trial candidate: ring, angle, metres, distance to the pin, radians, weighted turn
+> and cost, or "(not read)" when the route was skipped by the prefilter.
 >
 > - **In the game:** the menu (Home) has a new row, "Fewer curves (longer if needed)".
 > - **Recommended setup:** the **Smart** preset (`best_side = 1`, `ignore_one_way = 1`,
